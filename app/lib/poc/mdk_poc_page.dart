@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
+import '../data/local/catalog_store.dart';
 import '../data/local/local_source.dart';
 import '../infra/trace.dart';
 
@@ -83,6 +84,23 @@ class _MdkPocPageState extends State<MdkPocPage> {
       }
     }
     if (mounted) setState(() => _status = '已停止');
+  }
+
+  /// 从本地目录里换一个真实 sid。
+  ///
+  /// 2026-12-02：探针页原来硬编码的 `7621226646028160024` 在红果侧已经失效
+  /// （`hgvids.http status=404` → `local.play.noep`），害得整条链路看着像断了。
+  /// 目录里有 6000+ 条带 sid 的真实条目，从这里取最稳。
+  void _pickFromCatalog() {
+    final items = CatalogStore.instance.items;
+    if (items.isEmpty) {
+      _log('目录为空（count=${CatalogStore.instance.count}）');
+      return;
+    }
+    final it = items[0];
+    _sidCtl.text = it.sid;
+    _epCtl.text = '1';
+    _log('取目录第一部：${it.title} sid=${it.sid} 共 ${items.length} 集/条');
   }
 
   Future<void> _play() async {
@@ -254,6 +272,11 @@ class _MdkPocPageState extends State<MdkPocPage> {
                 OutlinedButton(
                   onPressed: _busy ? null : _playTestStream,
                   child: const Text('测试流'),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: _busy ? null : _pickFromCatalog,
+                  child: const Text('取目录'),
                 ),
               ],
             ),

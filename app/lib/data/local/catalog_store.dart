@@ -46,6 +46,11 @@ class CatalogStore {
   DateTime? get syncedAt => _syncedAt;
   bool get ready => _items.isNotEmpty;
 
+  /// 只读快照（2026-12-02）：POC 探针页要从中拿一个真实 sid 来验播放。
+  /// 之前探针页硬编码的 sid 早在红果侧失效（vids 返回 404），
+  /// 直接读目录比手敲一个 ID 靠谱。
+  List<CatalogItem> get items => List<CatalogItem>.unmodifiable(_items);
+
   File? _file;
   Future<File?> _fileOf() async {
     if (_file != null) return _file;
