@@ -36,14 +36,48 @@ class MdkPocPage extends StatefulWidget {
 }
 
 class _MdkPocPageState extends State<MdkPocPage> {
+  // 2026-12-02 对照实验：默认填「主链路里黑屏」的那部（《逍遥王爷第二季》第62集，
+  // 7701710865858317374 / ep=62）。已确认可播的《万妖图录传》是 7621200213801176126。
+  // 两部各跑一次就能分清：是剧的问题，还是页面环境的问题。
   final TextEditingController _sidCtl =
-      TextEditingController(text: '7621200213801176126');
-  final TextEditingController _epCtl = TextEditingController(text: '1');
+      TextEditingController(text: '7701710865858317374');
+  final TextEditingController _epCtl = TextEditingController(text: '62');
 
   mdk.Player? _p;
   String _status = '待开始';
   String _detail = '';
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 2026-12-02：把 ffmpeg / mdk 自己的日志抓出来直接显示。
+    //
+    // 之前一直黑屏但看不到原因——MDK 默认把 ffmpeg 日志关着，
+    // syslog 里只有内核层的 AppleAVD 报错（-12909 bad data），
+    // 看不到「选项有没有传到 demuxer」「有没有走解密分支」。
+    // 官方 Global Options 页有 `ffmpeg.loglevel`，配合 setLogHandler 就能拿到。
+    try {
+      mdk.setGlobalOption('ffmpeg.loglevel', 'debug');
+      mdk.setLogHandler((level, msg) {
+        // 只留有用的，否则一屏刷不完：解密/容器/错误/关键选项
+        final low = msg.toLowerCase();
+        if (low.contains('decrypt') ||
+            low.contains('cenc') ||
+            low.contains('key') ||
+            low.contains('moov') ||
+            low.contains('senc') ||
+            low.contains('error') ||
+            low.contains('invalid') ||
+            low.contains('unknown')) {
+          _log('[ff] $msg');
+        }
+      });
+      _log('ffmpeg.loglevel=debug 已开');
+    } catch (e) {
+      _log('开日志失败 $e');
+    }
+  }
 
   @override
   void dispose() {
@@ -194,6 +228,9 @@ class _MdkPocPageState extends State<MdkPocPage> {
 
   Future<void> _startMdk(String url, String key, String tag) async {
     setState(() => _status = 'MDK prepare… $tag');
+    // 2026-12-02：把完整 URL 打出来——解密走哪条路径取决于它是 mp4 还是 m3u8。
+    _log('url=${url.length > 110 ? '${url.substring(0, 110)}…' : url}');
+    _log('urlTail=${url.split('?').length > 1 ? url.split('?').last : '(无参数)'}');
     final p = mdk.Player();
     _p = p;
     // 解码器：iOS 强制 VT（VideoToolbox）；安卓不设 —— MDK 在安卓默认就是
@@ -231,7 +268,12 @@ class _MdkPocPageState extends State<MdkPocPage> {
       // 注：没有 key_id，所以不设 `cenc_decryption_keys`（复数版要 kid:key 格式）。
       p.setProperty('avformat.decryption_key', key);
       p.setProperty('avformat.cenc_decryption_key', key);
-      _log('cenc key len=${key.length}（两个选项名都设了）');
+      // 第三条路：全局选项。官方 Global Options 页写明 `avformat` 全局项的
+      // 格式是 `key1=val1:key2=val2`（**冒号**分隔，跟我之前用的逗号不同）。
+      // 三种写法一起上，只要有一种通就行。
+      mdk.setGlobalOption('avformat',
+          'decryption_key=$key:cenc_decryption_key=$key');
+      _log('cenc key len=${key.length}（Player 属性 2 个 + 全局 avformat 1 个）');
     }
     p.setProperty('avformat.timeout', '10000');
     p.media = url;
