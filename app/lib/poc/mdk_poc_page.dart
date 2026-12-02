@@ -1,20 +1,25 @@
-// MDK POC（2026-12-01，feat/ios-mdk-poc 分支）
+// MDK POC（2026-12-01 建，2026-12-02 扩到安卓）
 //
-// 目的：**只验证一件事** —— fvp/MDK 能不能在 iOS 上播我们的红果流，并且走硬解。
+// 目的：**只验证一件事** —— fvp/MDK 能不能播我们的红果流（含 bytevc + CENC 那批），
+// 以及能不能硬解。
 //
-// 为什么不接进 playback_session：那是 6079 行的核心，改动面太大。
+// 为什么不接进 playback_session：那是 7000+ 行的核心，改动面太大。
 // POC 用一个独立页面，不复用任何播放会话逻辑，失败了删文件就行。
 //
-// 入口：`--dart-define=MDK_POC=1` 启动即进本页（见 main.dart `_BootGate`）。
+// 入口：`--dart-define=MDK_POC=1` 启动即进本页（见 main.dart `_kMdkPoc`）。
 //
 // 验收四条（缺一不可）：
 //   1. 能出画面（截图确认，不是黑屏）
-//   2. 日志里出现 videocodecd / AppleAVD（硬解真的开了）
+//   2. 日志里出现硬解解码器（iOS: videocodecd/AppleAVD；安卓: c2.qti.* / OMX.*）
 //   3. 分辨率、时长正常显示
 //   4. 连看 3 分钟不出错
+//
+// 2026-12-02 安卓首测目标剧：`7621200213801176126`（libmpv 播不了的 bytevc 那批，
+// 现象 `vd: Failed to initialize a decoder for codec ''`）。
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:fvp/mdk.dart' as mdk;
@@ -31,7 +36,8 @@ class MdkPocPage extends StatefulWidget {
 }
 
 class _MdkPocPageState extends State<MdkPocPage> {
-  final TextEditingController _sidCtl = TextEditingController(text: '7621226646028160024');
+  final TextEditingController _sidCtl =
+      TextEditingController(text: '7621200213801176126');
   final TextEditingController _epCtl = TextEditingController(text: '1');
 
   mdk.Player? _p;
@@ -190,7 +196,14 @@ class _MdkPocPageState extends State<MdkPocPage> {
     setState(() => _status = 'MDK prepare… $tag');
     final p = mdk.Player();
     _p = p;
-    p.videoDecoders = const ['VT', 'hap', 'FFmpeg'];
+    // 解码器：iOS 强制 VT（VideoToolbox）；安卓不设 —— MDK 在安卓默认就是
+    // AMediaCodec 优先，硬塞名字反而可能因为名字不认而回退。
+    // 安卓这边要观察的是 logcat 里 c2.qti.* / OMX.* 有没有起来。
+    if (!Platform.isAndroid) {
+      p.videoDecoders = const ['VT', 'hap', 'FFmpeg'];
+    } else {
+      _log('platform=android，解码器走 MDK 默认（AMediaCodec 优先）');
+    }
     if (key.isNotEmpty) {
       // 2026-12-02：CENC key 的传法**踩了两个坑**，这里记清楚。
       //
