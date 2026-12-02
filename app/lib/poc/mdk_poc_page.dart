@@ -192,8 +192,16 @@ class _MdkPocPageState extends State<MdkPocPage> {
     _p = p;
     p.videoDecoders = const ['VT', 'hap', 'FFmpeg'];
     if (key.isNotEmpty) {
-      // ffmpeg 的 CENC key 走 avformat 层选项
-      p.setProperty('avformat.options', 'decryption_key=$key');
+      // 2026-12-02：**CENC 的选项名是 `cenc_decryption_key`，不是 `decryption_key`**。
+      // 名字从 MDK 二进制里的 ffmpeg 选项表翻出来的原文：
+      //   cenc_decryption_key   Media default decryption key (hex)
+      // 之前用错名字，红果流照样能被 demux 打开（prepare=0、尺寸也读到了），
+      // 但拿不到明文，解出来是黑帧，AppleAVD 一次都没启动。
+      // 两个都设：`decryption_key` 是另一种（非 CENC）加密用的，留着不碍事。
+      // avformat.options 走 av_dict_parse_string 解析，逗号分隔多组 key=value。
+      p.setProperty('avformat.options',
+          'cenc_decryption_key=$key,decryption_key=$key');
+      _log('cenc key len=${key.length}');
     }
     p.setProperty('avformat.timeout', '10000');
     p.media = url;
