@@ -27,13 +27,18 @@ jobs:
   build:
     permissions:
       contents: write
-    # 2026-12-02：从 macos-latest 固定到 macos-14。
+    # 2026-12-02：**回到 macos-latest**。
     #
-    # 12-01 23:07 那次 POC 构建挂在「内部服务器错误 + macOS arm64 配额排队」，
-    # 跑了 15 分 6 秒（平时 4~5 分）。macos-latest 会随 GitHub 切换指向
-    # （14 → 15 之间漂移），镜像变了构建环境跟着变，偶发失败难定位。
-    # 固定 14（Apple Silicon）至少保证每次构建的 Xcode / 系统版本一致。
-    runs-on: macos-14
+    # 上一版我把它固定成 `macos-14`，结果 GitHub 把它解析成
+    # `macos-14-arm64-u4-default` 这个具体规格标签，而当前账户不支持，
+    # 于是 run 在 1 秒内被 cancelled，注释写的是：
+    #   不支持标签 "macos-14-arm64-u4-default"
+    # （12-02 10:47 在 dongxl678/dj1 上抓到的原文）
+    #
+    # 教训：GitHub 正在灰度「按规格选 runner」的机制，把 `macos-XX` 这类
+    # 版本标签写死反而会命中不支持的规格。用 `macos-latest` 让 GitHub
+    # 自己挑，是当前唯一稳的写法。
+    runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
