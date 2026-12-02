@@ -77,6 +77,12 @@ jobs:
           HWDEC="${{ github.event.inputs.ios_hwdec }}"
           if [ -z "$HWDEC" ]; then HWDEC="auto-copy"; fi
           echo "iOS hwdec = $HWDEC"
+          # 2026-12-02：后端地址必须编进去，否则 App 进「本机模式」，所有接口都不可用
+          # （11:15 那次 POC 包就是栽在这：页面报「本机模式未配置服务端」）。
+          # 优先取仓库 Variables，没有就用生产域名兜底。
+          API_BASE="${{ vars.API_BASE }}"
+          if [ -z "$API_BASE" ]; then API_BASE="https://dj.xltxa.cn"; fi
+          echo "API_BASE = $API_BASE"
           # 2026-11-26: 源码不再内置后端域名，这一版是纯本地包。
           # 要联网后端：仓库 Settings > Variables 加 API_BASE，并在下面自行补一行
           #   --dart-define=API_BASE=<value>
@@ -84,6 +90,7 @@ jobs:
             --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=APP_BUILD="$APP_BUILD" \
             --dart-define=IOS_HWDEC="$HWDEC" \
+            --dart-define=API_BASE="$API_BASE" \
             --dart-define=MDK_POC=1 \
             2>&1 | tee /tmp/build.log
           APP=$(find build -maxdepth 4 -name Runner.app -type d | head -1)
