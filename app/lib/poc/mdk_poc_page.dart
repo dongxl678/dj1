@@ -19,7 +19,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
-import '../data/net/api.dart';
+import '../data/local/local_source.dart';
 
 class MdkPocPage extends StatefulWidget {
   const MdkPocPage({super.key});
@@ -85,19 +85,19 @@ class _MdkPocPageState extends State<MdkPocPage> {
     }
 
     try {
-      final d = await Api.hgPlay(sid, ep);
-      if (d == null) {
-        setState(() {
-          _status = 'hgPlay 返回空';
-          _busy = false;
-        });
+      // 2026-12-02：先单独问一次本地取流，把「本地层失败」和「MDK 失败」分开。
+      // 上一版只调 Api.hgPlay，本地返回 null 后 Api 抛「本机模式未配置服务端」，
+      // 那句话把真正的原因（本地取流失败）盖住了。
+      final local = await LocalSource.hgPlayLocal('$sid', ep);
+      _log('local.hgPlayLocal=${local == null ? "null" : "${local.streams.length} streams"}');
+      if (local == null) {
+        setState(() => _status = '本地取流返回 null（不是 MDK 的问题）');
+        _busy = false;
         return;
       }
-      final key = '${d['key'] ?? ''}';
-      final streams = ((d['streams'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .where((e) => '${e['url'] ?? ''}'.startsWith('http'))
+      final key = local.key;
+      final streams = local.streams
+          .where((e) => e.url.startsWith('http'))
           .toList();
       _log('key=${key.length} streams=${streams.length}');
       if (streams.isEmpty) {
@@ -107,44 +107,67 @@ class _MdkPocPageState extends State<MdkPocPage> {
         });
         return;
       }
-      // 播放侧规则：playable 的在前（服务端按真实编码排好），拿第一条
       final pick = streams.firstWhere(
-        (e) => e['playable'] != false,
+        (e) => e.playable,
         orElse: () => streams.first,
       );
-      final url = '${pick['url']}';
-      final def = '${pick['definition'] ?? '?'}';
-      _log('pick def=$def');
+      _log('pick def=${pick.definition}');
 
-      final p = mdk.Player();
-      _p = p;
-      p.videoDecoders = const ['VT', 'hap', 'FFmpeg'];
-      if (key.isNotEmpty) {
-        // ffmpeg 的 CENC key 走 avformat 层选项（这就是 1.0.26 用的那条老路）
-        p.setProperty('avformat.options', 'decryption_key=$key');
-      }
-      p.setProperty('avformat.timeout', '10000');
-      p.media = url;
-      setState(() => _status = 'prepare…');
-      final r = await p.prepare();
-      _log('prepare=$r');
-      if (r < 0) {
-        setState(() => _status = 'prepare 失败 r=$r');
-        _busy = false;
-        return;
-      }
-      p.state = mdk.PlaybackState.playing;
-      final size = await p.textureSize;
-      _log('textureSize=$size');
-      setState(() {
-        _status = '播放中 def=$def size=$size';
-      });
+      await _startMdk(pick.url, key, 'def=${pick.definition}');
     } catch (e) {
       _log('err $e');
       setState(() => _status = '出错：$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      _busy = false;
     }
+  }
+
+  /// 直接用公开 HEVC 测试流验 MDK：
+  /// 不签名、不登录、不涉后端 —— 只回答「iOS 上 MDK 能不能硬解 + 出画面」。
+  Future<void> _playTestStream() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _detail = '';
+      _status = '测试流启动…';
+    });
+    await _stop();
+    setState(() => _status = '测试流启动…');
+    try {
+      await _startMdk(
+        'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h265/1080/Big_Buck_Bunny_1080_10s_1MB.mp4',
+        '',
+        'test-hevc-1080p',
+      );
+    } catch (e) {
+      _log('test err $e');
+      setState(() => _status = '测试流出错：$e');
+      _busy = false;
+    }
+  }
+
+  Future<void> _startMdk(String url, String key, String tag) async {
+    setState(() => _status = 'MDK prepare… $tag');
+    final p = mdk.Player();
+    _p = p;
+    p.videoDecoders = const ['VT', 'hap', 'FFmpeg'];
+    if (key.isNotEmpty) {
+      // ffmpeg 的 CENC key 走 avformat 层选项
+      p.setProperty('avformat.options', 'decryption_key=$key');
+    }
+    p.setProperty('avformat.timeout', '10000');
+    p.media = url;
+    final r = await p.prepare();
+    _log('prepare=$r');
+    if (r < 0) {
+      setState(() => _status = 'prepare 失败 r=$r');
+      _busy = false;
+      return;
+    }
+    p.state = mdk.PlaybackState.playing;
+    final size = await p.textureSize;
+    _log('textureSize=$size');
+    setState(() => _status = '播放中 $tag size=$size');
+    _busy = false;
   }
 
   @override
@@ -186,7 +209,12 @@ class _MdkPocPageState extends State<MdkPocPage> {
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _busy ? null : _play,
-                  child: const Text('播放'),
+                  child: const Text('红果'),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: _busy ? null : _playTestStream,
+                  child: const Text('测试流'),
                 ),
               ],
             ),
