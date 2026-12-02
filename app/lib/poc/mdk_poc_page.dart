@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
 import '../data/local/local_source.dart';
+import '../infra/trace.dart';
 
 class MdkPocPage extends StatefulWidget {
   const MdkPocPage({super.key});
@@ -48,7 +49,27 @@ class _MdkPocPageState extends State<MdkPocPage> {
   void _log(String s) {
     debugPrint('[mdkpoc] $s');
     if (!mounted) return;
-    setState(() => _detail = '$s\n$_detail'.split('\n').take(14).join('\n'));
+    setState(() => _detail = '$s\n$_detail'.split('\n').take(40).join('\n'));
+  }
+
+  /// 把 `recentTrace` 最后 N 条打到日志区。
+  ///
+  /// 为什么需要：`LocalSource.hgPlayLocal` 内部所有失败分支都是
+  /// `trace('local.play.err', ...)` + `return null`，异常被吞掉了，
+  /// 调用方只看得到「null」。这些 trace **无条件**进内存环（不受 release
+  /// 开关影响），所以直接在界面上读出来，就能看到断在设备注册、分集、
+  /// 还是 v5 签名。
+  void _dumpTrace([int n = 25]) {
+    final all = recentTrace;
+    if (all.isEmpty) {
+      _log('(trace 空)');
+      return;
+    }
+    final tail = all.length <= n ? all : all.sublist(all.length - n);
+    _log('--- trace 末 ${tail.length} 条 ---');
+    for (final l in tail) {
+      _log('  $l');
+    }
   }
 
   Future<void> _stop() async {
@@ -91,7 +112,8 @@ class _MdkPocPageState extends State<MdkPocPage> {
       final local = await LocalSource.hgPlayLocal('$sid', ep);
       _log('local.hgPlayLocal=${local == null ? "null" : "${local.streams.length} streams"}');
       if (local == null) {
-        setState(() => _status = '本地取流返回 null（不是 MDK 的问题）');
+        _dumpTrace();
+        setState(() => _status = '本地取流返回 null（看下方 trace 断在哪）');
         _busy = false;
         return;
       }
@@ -116,6 +138,7 @@ class _MdkPocPageState extends State<MdkPocPage> {
       await _startMdk(pick.url, key, 'def=${pick.definition}');
     } catch (e) {
       _log('err $e');
+      _dumpTrace(15);
       setState(() => _status = '出错：$e');
       _busy = false;
     }
@@ -254,7 +277,7 @@ class _MdkPocPageState extends State<MdkPocPage> {
                   ),
           ),
           Container(
-            height: 170,
+            height: 260,
             width: double.infinity,
             color: const Color(0xFF111111),
             padding: const EdgeInsets.all(6),

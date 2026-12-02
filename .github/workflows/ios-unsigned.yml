@@ -92,6 +92,8 @@ jobs:
             --dart-define=IOS_HWDEC="$HWDEC" \
             --dart-define=API_BASE="$API_BASE" \
             --dart-define=MDK_POC=1 \
+            --dart-define=TRACE=1 \
+            --dart-define=DEBUG_BRIDGE=1 \
             2>&1 | tee /tmp/build.log
           APP=$(find build -maxdepth 4 -name Runner.app -type d | head -1)
           if [ -z "$APP" ]; then
