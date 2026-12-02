@@ -192,16 +192,24 @@ class _MdkPocPageState extends State<MdkPocPage> {
     _p = p;
     p.videoDecoders = const ['VT', 'hap', 'FFmpeg'];
     if (key.isNotEmpty) {
-      // 2026-12-02：**CENC 的选项名是 `cenc_decryption_key`，不是 `decryption_key`**。
-      // 名字从 MDK 二进制里的 ffmpeg 选项表翻出来的原文：
-      //   cenc_decryption_key   Media default decryption key (hex)
-      // 之前用错名字，红果流照样能被 demux 打开（prepare=0、尺寸也读到了），
-      // 但拿不到明文，解出来是黑帧，AppleAVD 一次都没启动。
-      // 两个都设：`decryption_key` 是另一种（非 CENC）加密用的，留着不碍事。
-      // avformat.options 走 av_dict_parse_string 解析，逗号分隔多组 key=value。
-      p.setProperty('avformat.options',
-          'cenc_decryption_key=$key,decryption_key=$key');
-      _log('cenc key len=${key.length}');
+      // 2026-12-02：CENC key 的传法**踩了两个坑**，这里记清楚。
+      //
+      // 坑一（选项名）：CENC 用 `cenc_decryption_key`，不是 `decryption_key`。
+      //   名字从 MDK 二进制的 ffmpeg 选项表翻到：
+      //   `cenc_decryption_key  Media default decryption key (hex)`
+      //
+      // 坑二（API 语法，**这才是黑屏的真因**）：MDK 的 avformat 选项必须
+      //   **一个属性一个选项**，没有 `avformat.options` 这个批量 key。
+      //   官方 wiki（Player-APIs → FFmpeg 属性）原文：
+      //     `player.setProperty("avformat.$opt_name", "$val")`  ← 正确
+      //   我一开始写的是 `setProperty("avformat.options", "k=v,k2=v2")`，
+      //   MDK 把它当成一个不存在的属性名，**整串被忽略**，一个选项都没进 ffmpeg。
+      //   症状：容器能打开（prepare=0、尺寸 360x640 都对），但解码器收到的是
+      //   密文 → AppleAVD 报 -12909 (kVTVideoDecoderBadDataErr) → 全黑。
+      //
+      // 必须在 setMedia() 之前设，否则不作用于本次打开。
+      p.setProperty('avformat.cenc_decryption_key', key);
+      _log('cenc key len=${key.length} → avformat.cenc_decryption_key');
     }
     p.setProperty('avformat.timeout', '10000');
     p.media = url;
