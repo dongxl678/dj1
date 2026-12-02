@@ -164,9 +164,25 @@ class _MdkPocPageState extends State<MdkPocPage> {
       return;
     }
     p.state = mdk.PlaybackState.playing;
+    // 2026-12-02：纹理**必须主动建**。fvp 的注释：
+    //   "Texture will be created when media is loaded and mediaInfo.video is not empty."
+    // 光监听 `textureId` 不会自己变，必须调 updateTexture()。
+    // 上一版就是漏了这一步，结果 prepare=0、size 也有，界面一直停在「等待纹理…」。
     final size = await p.textureSize;
-    _log('textureSize=$size');
-    setState(() => _status = '播放中 $tag size=$size');
+    _log('textureSize=${size == null ? "null" : "${size.width.toInt()}x${size.height.toInt()}"}');
+    if (size == null) {
+      setState(() => _status = '拿不到视频尺寸，无法建纹理');
+      _busy = false;
+      return;
+    }
+    final tid = await p.updateTexture();
+    _log('textureId=$tid');
+    if (tid < 0) {
+      setState(() => _status = '建纹理失败 tid=$tid');
+      _busy = false;
+      return;
+    }
+    setState(() => _status = '播放中 $tag ${size.width.toInt()}x${size.height.toInt()}');
     _busy = false;
   }
 
