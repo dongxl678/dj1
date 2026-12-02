@@ -208,8 +208,17 @@ class _MdkPocPageState extends State<MdkPocPage> {
       //   密文 → AppleAVD 报 -12909 (kVTVideoDecoderBadDataErr) → 全黑。
       //
       // 必须在 setMedia() 之前设，否则不作用于本次打开。
+      //
+      // 两个都设（多设一个没有副作用；少设一个就可能正好漏掉生效的那个）：
+      //  1. `decryption_key` —— **我们自己的文档实测过能解红果**
+      //     （docs/S0-B-cenc-format.md：「ffmpeg -decryption_key 能直接解」，
+      //      tools/probe_play.sh 验证的老路径）
+      //  2. `cenc_decryption_key` —— MDK 二进制里的 ffmpeg 选项表原文：
+      //     "Media default decryption key (hex)"
+      // 注：没有 key_id，所以不设 `cenc_decryption_keys`（复数版要 kid:key 格式）。
+      p.setProperty('avformat.decryption_key', key);
       p.setProperty('avformat.cenc_decryption_key', key);
-      _log('cenc key len=${key.length} → avformat.cenc_decryption_key');
+      _log('cenc key len=${key.length}（两个选项名都设了）');
     }
     p.setProperty('avformat.timeout', '10000');
     p.media = url;
